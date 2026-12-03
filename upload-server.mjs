@@ -42,8 +42,14 @@ app.post('/api/pix/create', async (req, res) => {
   if (!Number.isFinite(amount) || amount < 1 || amount > 10000 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(400).json({ error: 'Informe um valor entre R$ 1 e R$ 10.000 e um e-mail válido.' });
   }
-  const idempotencyKey = crypto.randomUUID();
   try {
+    const accountResponse = await fetch('https://api.mercadopago.com/users/me', { headers: { Authorization: `Bearer ${MP_ACCESS_TOKEN}` } });
+    const account = await accountResponse.json().catch(() => ({}));
+    if (!accountResponse.ok || account.test_data?.test_user === true || String(account.nickname || '').startsWith('TESTUSER')) {
+      console.error('Mercado Pago credential is linked to a test account; real donations disabled');
+      return res.status(503).json({ error: 'As doações reais estão pausadas: conecte o Access Token de produção da sua conta real do Mercado Pago.' });
+    }
+    const idempotencyKey = crypto.randomUUID();
     const paymentResponse = await fetch('https://api.mercadopago.com/v1/payments', {
       method: 'POST', headers: { Authorization: `Bearer ${MP_ACCESS_TOKEN}`, 'Content-Type': 'application/json', 'X-Idempotency-Key': idempotencyKey },
       body: JSON.stringify({ transaction_amount: Math.round(amount * 100) / 100, description: 'Doação BYTE VORTEX MUSIC', payment_method_id: 'pix', payer: { email }, external_reference: `bvmusic-donation-${crypto.randomUUID()}`, notification_url: 'https://byte-vortex-game-upload.onrender.com/api/pix/webhook' }),
