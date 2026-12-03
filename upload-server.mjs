@@ -50,16 +50,16 @@ async function ghJson(url, options = {}) {
   if (!r.ok) throw new Error(data.message || `GitHub ${r.status}`);
   return data;
 }
-function cleanApk(name) {
+function cleanMedia(name) {
   const value = path.basename(String(name || '')).normalize('NFKD').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120);
-  return value.toLowerCase().endsWith('.apk') ? value : '';
+  return /\.(mp3|mp4)$/i.test(value) ? value : '';
 }
 function sizeText(n) { return n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${(n / 1024 ** 2).toFixed(1)} MB`; }
 
 app.post('/api/upload', async (req, res) => {
   let ok = false;
   try { ok = await isAdmin(req); } catch (e) { console.error('auth check', e.message); return res.status(503).json({ error: 'Não consegui validar sua conta agora. Tente novamente.' }); }
-  if (!ok) return res.status(403).json({ error: 'Entre com a conta administradora verificada para enviar APKs.' });
+  if (!ok) return res.status(403).json({ error: 'Entre com a conta administradora verificada para enviar mídia.' });
   if (!GITHUB_TOKEN) return res.status(503).json({ error: 'O armazenamento seguro ainda não está configurado.' });
   if (!String(req.headers['content-type'] || '').includes('multipart/form-data')) return res.status(415).json({ error: 'Use o botão para selecionar o APK.' });
 
@@ -74,7 +74,7 @@ app.post('/api/upload', async (req, res) => {
     const ext = path.extname(rawName).toLowerCase();
     if (kind === 'cover' && ['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
       originalName = rawName.normalize('NFKD').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120);
-    } else originalName = cleanApk(rawName);
+    } else originalName = cleanMedia(rawName);
     tempPath = path.join(os.tmpdir(), `bv-${crypto.randomUUID()}${path.extname(originalName || '.apk')}`);
     const out = fs.createWriteStream(tempPath, { flags: 'wx' });
     stream.on('data', chunk => { bytes += chunk.length; });
@@ -88,17 +88,17 @@ app.post('/api/upload', async (req, res) => {
   bb.on('finish', async () => {
     try {
       await fileDone;
-      if (!gotFile || !tempPath) return res.status(400).json({ error: 'Selecione um arquivo APK.' });
+      if (!gotFile || !tempPath) return res.status(400).json({ error: 'Selecione um arquivo MP3 ou MP4.' });
       if (tooLarge || bytes > MAX_BYTES) return res.status(413).json({ error: 'O arquivo passa do limite de 1 GB.' });
-      if (!originalName || bytes < 1) return res.status(400).json({ error: 'Escolha um arquivo .apk válido.' });
+      if (!originalName || bytes < 1) return res.status(400).json({ error: 'Escolha um arquivo .mp3 ou .mp4 válido.' });
       if (kind === 'cover' && bytes > 15 * 1024 * 1024) return res.status(413).json({ error: 'A imagem de capa deve ter no máximo 15 MB.' });
       const tag = `store-upload-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
       const release = await ghJson(`https://api.github.com/repos/${OWNER}/${REPO}/releases`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tag_name: tag, name: `${kind === 'cover' ? 'Capa' : 'Jogo APK'} — ${originalName}`, body: 'Arquivo enviado pelo painel BYTE VORTEX 3D GAMES.', draft: false, prerelease: false }),
+        body: JSON.stringify({ tag_name: tag, name: `${kind === 'cover' ? 'Capa' : 'Mídia musical'} — ${originalName}`, body: 'Arquivo enviado pelo painel BYTE VORTEX MUSIC.', draft: false, prerelease: false }),
       });
       const assetName = `${crypto.randomUUID().slice(0, 8)}-${originalName}`;
-      let contentType = 'application/vnd.android.package-archive';
+      let contentType = ({ '.mp3': 'audio/mpeg', '.mp4': 'video/mp4' })[path.extname(originalName).toLowerCase()] || 'application/octet-stream';
       if (kind === 'cover') contentType = ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' })[path.extname(originalName).toLowerCase()] || 'application/octet-stream';
       const stream = fs.createReadStream(tempPath);
       const uploaded = await fetch(`https://uploads.github.com/repos/${OWNER}/${REPO}/releases/${release.id}/assets?name=${encodeURIComponent(assetName)}`, {
@@ -113,7 +113,7 @@ app.post('/api/upload', async (req, res) => {
       return res.json({ url: asset.browser_download_url, fileName: originalName, sizeFormatted: sizeText(bytes) });
     } catch (e) {
       console.error('upload failed', e.message);
-      return res.status(502).json({ error: 'Falha ao guardar o APK. Confira a internet e tente novamente.' });
+      return res.status(502).json({ error: 'Falha ao guardar o arquivo MP3/MP4. Confira a internet e tente novamente.' });
     } finally { if (tempPath) fs.promises.unlink(tempPath).catch(() => {}); }
   });
   req.pipe(bb);
