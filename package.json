@@ -1,0 +1,7 @@
+{
+  "name": "byte-vortex-game-upload",
+  "private": true,
+  "type": "module",
+  "scripts": {"start": "node upload-server.mjs"},
+  "dependencies": {"busboy": "^1.6.0", "express": "^4.21.2"}
+}
